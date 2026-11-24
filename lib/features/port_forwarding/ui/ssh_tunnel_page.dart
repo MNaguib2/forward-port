@@ -313,8 +313,8 @@ class _ConnectionSectionState extends State<_ConnectionSection> {
       c.config.copyWith(
         host: _host.text.trim(),
         port: int.tryParse(_port.text.trim()) ?? c.config.port,
-        username: _user.text.trim(),
-        privateKeyPath: _key.text.trim(),
+        username: SshValidators.normalizeUsername(_user.text),
+        privateKeyPath: SshValidators.normalizeKeyPath(_key.text),
         timeoutSeconds: int.tryParse(_timeout.text.trim()) ?? c.config.timeoutSeconds,
       ),
     );

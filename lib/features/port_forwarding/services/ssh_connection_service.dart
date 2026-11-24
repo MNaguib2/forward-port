@@ -176,8 +176,8 @@ class SshConnectionService {
       if (reason != null) throw SshUnavailableException(reason);
       if (!await credentials.exists(c.credentialTarget)) throw SshUnavailableException((s) => s.needPassword);
     } else {
-      if (!File(c.privateKeyPath.trim()).existsSync()) {
-        throw SshUnavailableException((s) => s.keyNotFound(c.privateKeyPath.trim()));
+      if (!File(SshValidators.normalizeKeyPath(c.privateKeyPath)).existsSync()) {
+        throw SshUnavailableException((s) => s.keyNotFound(SshValidators.normalizeKeyPath(c.privateKeyPath)));
       }
       // Older OpenSSH cannot be forced to use askpass: run as before, so a
       // key already loaded in ssh-agent still works (the UI warns).

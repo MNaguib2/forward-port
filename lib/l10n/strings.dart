@@ -44,6 +44,21 @@ class S {
   String get trayOpen => t('Open', 'فتح');
   String get trayDisconnectAll => t('Disconnect all', 'قطع كل الاتصالات');
   String get trayExit => t('Exit', 'خروج');
+  String get minimizeToTray => t('Minimize to tray', 'تصغير إلى شريط المهام');
+  String get closeConfirmTitle => t('Close with active connections?', 'إغلاق مع وجود اتصالات نشطة؟');
+  String closeConfirmSsh(int n) => t(
+    '${v(n)} SSH connection(s) are running. Closing the app stops them.',
+    'يوجد ${v(n)} اتصال SSH قيد التشغيل. إغلاق التطبيق سيوقفها.',
+  );
+  String closeConfirmDirect(int n) => t(
+    '${v(n)} Direct forwarding rule(s) are enabled. They are system rules and keep working after the app closes.',
+    'يوجد ${v(n)} قاعدة توجيه مباشر مفعّلة. هي قواعد على مستوى النظام وتستمر في العمل بعد إغلاق التطبيق.',
+  );
+  String get closeConfirmTrayHint => t(
+    'Minimize to tray keeps everything running in the background.',
+    'التصغير إلى شريط المهام يُبقي كل شيء يعمل في الخلفية.',
+  );
+  String get closeAnyway => t('Close app', 'إغلاق التطبيق');
 
   // ---- Modes ---------------------------------------------------------------
   String get modeDirect => t('Direct Port Forwarding', 'توجيه المنافذ المباشر');
@@ -527,8 +542,8 @@ class S {
   String get hostRequired => t('SSH server IP is required', 'عنوان خادم SSH مطلوب');
   String get userRequired => t('Username is required', 'اسم المستخدم مطلوب');
   String get userInvalid => t(
-    'Letters, digits, ".", "_", "-" (optionally DOMAIN\\user)',
-    'أحرف وأرقام و«.» و«_» و«-» (اختيارياً ${v('DOMAIN\\user')})',
+    'Letters, digits, spaces, ".", "_", "-" (optionally DOMAIN\\user)',
+    'أحرف وأرقام ومسافات و«.» و«_» و«-» (اختيارياً ${v('DOMAIN\\user')})',
   );
   String get timeoutInvalid => t('Timeout must be 1–120 seconds', 'يجب أن تكون المهلة بين 1 و120 ثانية');
   String get keyRequired => t('Private key path is required', 'مسار المفتاح الخاص مطلوب');
@@ -1078,5 +1093,15 @@ class S {
   String get keyGenFailed => t('Could not generate the key pair', 'تعذّر إنشاء زوج المفاتيح');
   String get keygenMissing =>
       t('ssh-keygen not found — install the OpenSSH client.', 'لم يتم العثور على ssh-keygen — ثبّت عميل OpenSSH.');
+  String get keygenRequiredHint => t(
+    'ssh-keygen must exist to generate a key pair — install the OpenSSH client (section 1).',
+    'يجب توفر ssh-keygen لإنشاء زوج مفاتيح — ثبّت عميل OpenSSH (القسم 1).',
+  );
+  String get copyPrivateKey => t('Copy private key', 'نسخ المفتاح الخاص');
+  String get privateKeyCopied => t(
+    'Private key copied — paste it on the client PC with "Paste…". The clipboard is cleared in 2 minutes.',
+    'تم نسخ المفتاح الخاص — الصقه على الجهاز العميل عبر «لصق…». سيتم مسح الحافظة خلال دقيقتين.',
+  );
+  String get privateKeyCopiedDone => t('Private key copied to the clipboard', 'تم نسخ المفتاح الخاص إلى الحافظة');
   String get actAuthorizeKey => t('Adding the key to authorized_keys', 'إضافة المفتاح إلى authorized_keys');
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/app_controller.dart';
 import '../../../app/theme.dart';
+import '../../../app/tray_controller.dart';
 import '../../../l10n/strings.dart';
 import '../controller/port_forwarding_controller.dart';
 import '../controller/ssh_profiles_controller.dart';
@@ -184,6 +185,7 @@ class _ForwardingModePageState extends State<ForwardingModePage> {
                 languageCode: widget.app.languageCode,
                 onLanguageChanged: widget.app.setLanguage,
                 onRefresh: _refresh,
+                onMinimizeToTray: TrayController.isSupported ? TrayController.minimizeToTray : null,
               ),
               _ModeBar(mode: mode, linux: widget.direct.isLinux, onChanged: widget.app.setMode),
               Expanded(

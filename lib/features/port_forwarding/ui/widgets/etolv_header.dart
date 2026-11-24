@@ -39,6 +39,7 @@ class EtolvHeader extends StatelessWidget {
     required this.onLanguageChanged,
     required this.onRefresh,
     this.action,
+    this.onMinimizeToTray,
   });
 
   final String subtitle;
@@ -47,6 +48,9 @@ class EtolvHeader extends StatelessWidget {
   final String languageCode;
   final ValueChanged<String> onLanguageChanged;
   final VoidCallback onRefresh;
+
+  /// Shows a "Minimize to tray" button when set.
+  final VoidCallback? onMinimizeToTray;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +96,12 @@ class EtolvHeader extends StatelessWidget {
             const SizedBox(width: 8),
             _LanguageButton(languageCode: languageCode, onChanged: onLanguageChanged),
             IconButton(tooltip: s.refreshStatus, onPressed: onRefresh, icon: const Icon(Icons.refresh_rounded)),
+            if (onMinimizeToTray != null)
+              IconButton(
+                tooltip: s.minimizeToTray,
+                onPressed: onMinimizeToTray,
+                icon: const Icon(Icons.minimize_rounded),
+              ),
           ],
         ),
       ),

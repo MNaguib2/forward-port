@@ -122,6 +122,7 @@ class EtolvPortForwardApp extends StatelessWidget {
     return ListenableBuilder(
       listenable: app,
       builder: (context, _) => MaterialApp(
+        navigatorKey: TrayController.navigatorKey,
         onGenerateTitle: (context) => 'Etolv — ${S.of(context).appTitle}',
         debugShowCheckedModeBanner: false,
         locale: app.locale,

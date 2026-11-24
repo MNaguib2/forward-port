@@ -305,20 +305,35 @@ class _ServerSection extends StatelessWidget {
     };
 
     final settings = server.settings;
-    final actions = Wrap(
-      spacing: 10,
-      runSpacing: 10,
+    // ssh-keygen ships with the OpenSSH client: without it no key pair can
+    // be generated, so say why instead of failing after the click.
+    final hasKeygen = controller.client?.keygenPath != null;
+    final actions = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FilledButton.icon(
-          onPressed: () => showGenerateKeyDialog(context, controller, profiles),
-          icon: const Icon(Icons.vpn_key_rounded, size: 18),
-          label: Text(s.generateKeyPair),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            Tooltip(
+              message: hasKeygen ? '' : s.keygenRequiredHint,
+              child: FilledButton.icon(
+                onPressed: hasKeygen ? () => showGenerateKeyDialog(context, controller, profiles) : null,
+                icon: const Icon(Icons.vpn_key_rounded, size: 18),
+                label: Text(s.generateKeyPair),
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => showGeneratePasswordDialog(context, controller.keyTools),
+              icon: const Icon(Icons.password_rounded, size: 18),
+              label: Text(s.generatePassword),
+            ),
+          ],
         ),
-        OutlinedButton.icon(
-          onPressed: () => showGeneratePasswordDialog(context, controller.keyTools),
-          icon: const Icon(Icons.password_rounded, size: 18),
-          label: Text(s.generatePassword),
-        ),
+        if (!hasKeygen) ...[
+          const SizedBox(height: 8),
+          WarningBox(text: s.keygenRequiredHint, color: status.warning, icon: Icons.info_outline_rounded),
+        ],
       ],
     );
 
@@ -757,6 +772,22 @@ class _GenerateKeyDialogState extends State<_GenerateKeyDialog> {
     }
   });
 
+  /// Copies the private key text so it can be pasted on the client PC
+  /// ("Paste…" next to the key path there). The clipboard is cleared again
+  /// after a while if it still holds the key.
+  Future<void> _copyPrivate() => _run(() async {
+    final s = S.of(context);
+    final text = await widget.controller.keyTools.readPrivateKey(_key!);
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    showInfo(context, s.privateKeyCopied);
+    if (!_done.contains(s.privateKeyCopiedDone)) _done.add(s.privateKeyCopiedDone);
+    Future<void>.delayed(const Duration(minutes: 2), () async {
+      final current = await Clipboard.getData(Clipboard.kTextPlain);
+      if (current?.text == text) await Clipboard.setData(const ClipboardData(text: ''));
+    });
+  });
+
   Future<void> _exportPublic() => _run(() async {
     final s = S.of(context);
     final key = _key!;
@@ -900,6 +931,11 @@ class _GenerateKeyDialogState extends State<_GenerateKeyDialog> {
               onPressed: _busy ? null : _exportPrivate,
               icon: const Icon(Icons.download_rounded, size: 18),
               label: Text(s.exportPrivateKey),
+            ),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : _copyPrivate,
+              icon: const Icon(Icons.content_copy_rounded, size: 18),
+              label: Text(s.copyPrivateKey),
             ),
             OutlinedButton.icon(
               onPressed: _busy ? null : _exportPublic,

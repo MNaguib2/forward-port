@@ -148,6 +148,12 @@ class SshKeyTools {
     }
   }
 
+  /// The private key text (LF line endings), for copying to another PC.
+  Future<String> readPrivateKey(GeneratedKeyPair key) async {
+    final text = await File(key.privateKeyPath).readAsString();
+    return '${text.replaceAll('\r\n', '\n').trim()}\n';
+  }
+
   Future<void> exportPublicKey(GeneratedKeyPair key, String destination) =>
       File(destination).writeAsString('${key.publicKey}\n');
 

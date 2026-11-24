@@ -45,7 +45,7 @@ class SshCommandBuilder {
     ...switch (c.authMethod) {
       SshAuthMethod.privateKey => [
         '-i',
-        c.privateKeyPath.trim(),
+        SshValidators.normalizeKeyPath(c.privateKeyPath),
         '-o',
         'IdentitiesOnly=yes',
         '-o',
@@ -116,12 +116,15 @@ class SshCommandBuilder {
   static String preview(SshConnectionConfig c, List<SshForwardRule> rules) {
     final lines = <String>['ssh -N'];
     if (c.port != 22) lines.add('  -p ${c.port}');
-    if (c.authMethod == SshAuthMethod.privateKey) lines.add('  -i "${c.privateKeyPath.trim()}"');
+    if (c.authMethod == SshAuthMethod.privateKey)
+      lines.add('  -i "${SshValidators.normalizeKeyPath(c.privateKeyPath)}"');
     lines.add('  -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes');
     for (final r in rules) {
       lines.add('  -L ${r.forwardSpec}');
     }
-    lines.add('  ${c.username}@${c.host}');
+    // A Windows account name may contain spaces: quote it for copy-paste.
+    final user = c.username.contains(' ') || c.username.contains(r'\') ? '"${c.username}"' : c.username;
+    lines.add('  $user@${c.host}');
     return lines.join(' \\\n');
   }
 }

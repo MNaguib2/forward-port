@@ -31,7 +31,7 @@ class SshConnectionConfig {
 
   /// Key under which a private key's passphrase is stored. Tied to the key
   /// file, not the server: the same key may be used for several hosts.
-  String get keyPassphraseTarget => 'Etolv-PortForward-SSH-key:${privateKeyPath.trim()}';
+  String get keyPassphraseTarget => 'Etolv-PortForward-SSH-key:${SshValidators.normalizeKeyPath(privateKeyPath)}';
 
   /// Null when complete and valid, otherwise the first problem.
   Tr? get validationError =>
@@ -142,12 +142,19 @@ class SshValidators {
     return Validators.ipv4(value);
   }
 
-  /// POSIX / Windows account names, optionally DOMAIN\user. Must not start
-  /// with "-" so it can never be read as an ssh option.
-  static final _user = RegExp(r'^[A-Za-z0-9_][A-Za-z0-9._\-]{0,63}(\\[A-Za-z0-9_][A-Za-z0-9._\-]{0,63})?$');
+  /// POSIX / Windows account names, optionally DOMAIN\user. Windows
+  /// account names may contain spaces ("John Smith") and non-Latin letters;
+  /// a space is allowed only between other characters. Must not start
+  /// with "-" so it can never be read as an ssh option. The name always
+  /// reaches ssh as its own argv entry (`-l`), so a space is safe.
+  static const _part = r'[\p{L}\p{N}_](?:[\p{L}\p{N}._\- ]{0,62}[\p{L}\p{N}._\-])?';
+  static final _user = RegExp('^$_part(?:\\\\$_part)?\$', unicode: true);
+
+  /// Trims and collapses repeated spaces ("  John   Smith " -> "John Smith").
+  static String normalizeUsername(String v) => v.trim().replaceAll(RegExp(r'\s+'), ' ');
 
   static Tr? username(String? v) {
-    final value = v?.trim() ?? '';
+    final value = normalizeUsername(v ?? '');
     if (value.isEmpty) return (s) => s.userRequired;
     if (!_user.hasMatch(value)) return (s) => s.userInvalid;
     return null;
@@ -159,8 +166,20 @@ class SshValidators {
     return null;
   }
 
+  /// Trims, and drops the quotes Windows "Copy as path" puts around paths
+  /// with spaces (`"C:\Users\John Smith\.ssh\id"`). The path reaches ssh
+  /// as its own argv entry, so it must not carry literal quotes.
+  static String normalizeKeyPath(String v) {
+    var value = v.trim();
+    while (value.length >= 2 &&
+        ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))) {
+      value = value.substring(1, value.length - 1).trim();
+    }
+    return value;
+  }
+
   static Tr? keyPath(String? v) {
-    final value = v?.trim() ?? '';
+    final value = normalizeKeyPath(v ?? '');
     if (value.isEmpty) return (s) => s.keyRequired;
     if (value.contains('\n') || value.contains('\r') || value.contains('\x00')) return (s) => s.pathInvalid;
     if (value.startsWith('-')) return (s) => s.pathDash;
