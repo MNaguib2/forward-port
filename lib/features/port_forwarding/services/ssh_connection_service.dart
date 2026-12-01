@@ -389,15 +389,19 @@ class SshConnectionService {
       '${c.port}',
       c.host,
     ], timeout: Duration(seconds: c.timeoutSeconds + 15));
-    final lines = scan.stdout
-        .split(RegExp(r'\r?\n'))
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty && !l.startsWith('#'))
-        .toList();
-    if (lines.isEmpty) throw SshUnavailableException((s) => s.hostKeyScanFailed(scan.message));
+    var lines = _knownHostsLines(scan.stdout);
 
     final tmp = await Directory.systemTemp.createTemp('etolv_hostkeys');
     try {
+      // Some ssh-keyscan builds (e.g. several Win32-OpenSSH releases) offer
+      // sntrup761x25519 but cannot run it ("choose_kex: unsupported KEX
+      // method"), so every scan against a modern server fails. ssh itself
+      // handles it: let it record the key in a throw-away known_hosts file.
+      if (lines.isEmpty && info.sshPath != null) {
+        lines = await _hostKeysViaSsh(info.sshPath!, c, tmp);
+      }
+      if (lines.isEmpty) throw SshUnavailableException((s) => s.hostKeyScanFailed(scan.message));
+
       final file = File('${tmp.path}${Platform.pathSeparator}keys');
       await file.writeAsString('${lines.join('\n')}\n');
       final fp = await runner.run(info.keygenPath!, ['-l', '-f', file.path]);
@@ -415,6 +419,68 @@ class SshConnectionService {
     } finally {
       await tmp.delete(recursive: true);
     }
+  }
+
+  static List<String> _knownHostsLines(String text) =>
+      text.split(RegExp(r'\r?\n')).map((l) => l.trim()).where((l) => l.isNotEmpty && !l.startsWith('#')).toList();
+
+  /// Collects host keys by letting ssh connect with `accept-new` against an
+  /// empty temporary known_hosts file. No authentication is attempted, and
+  /// the user's real known_hosts is never touched: the keys are only shown
+  /// for confirmation, exactly like the ssh-keyscan path.
+  Future<List<String>> _hostKeysViaSsh(String sshPath, SshConnectionConfig c, Directory tmp) async {
+    final sep = Platform.pathSeparator;
+    final known = '${tmp.path}${sep}known_hosts_scan';
+    final found = <String>[];
+    for (final alg in const ['ssh-ed25519', 'ecdsa-sha2-nistp256', 'rsa-sha2-512,rsa-sha2-256,ssh-rsa']) {
+      await File(known).writeAsString('');
+      await runner.run(sshPath, [
+        '-T',
+        '-p',
+        '${c.port}',
+        if (c.username.isNotEmpty) ...['-l', c.username],
+        '-o',
+        'StrictHostKeyChecking=accept-new',
+        '-o',
+        'UserKnownHostsFile=$known',
+        '-o',
+        'GlobalKnownHostsFile=${tmp.path}${sep}no_global',
+        '-o',
+        'HashKnownHosts=no',
+        '-o',
+        'UpdateHostKeys=no',
+        '-o',
+        'HostKeyAlgorithms=$alg',
+        '-o',
+        'BatchMode=yes',
+        '-o',
+        'PreferredAuthentications=none',
+        '-o',
+        'PubkeyAuthentication=no',
+        '-o',
+        'PasswordAuthentication=no',
+        '-o',
+        'KbdInteractiveAuthentication=no',
+        '-o',
+        'GSSAPIAuthentication=no',
+        '-o',
+        'ConnectTimeout=${c.timeoutSeconds}',
+        '-o',
+        'ControlMaster=no',
+        '-o',
+        'ControlPath=none',
+        '-o',
+        'PermitLocalCommand=no',
+        '-o',
+        'ProxyCommand=none',
+        c.host,
+        'exit',
+      ], timeout: Duration(seconds: c.timeoutSeconds + 15));
+      for (final l in _knownHostsLines(await File(known).readAsString())) {
+        if (!found.contains(l)) found.add(l);
+      }
+    }
+    return found;
   }
 
   /// Appends the user-approved keys to ~/.ssh/known_hosts.
