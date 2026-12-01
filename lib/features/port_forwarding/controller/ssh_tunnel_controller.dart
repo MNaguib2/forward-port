@@ -19,6 +19,7 @@ import '../services/ssh_key_inspector.dart';
 import '../services/ssh_output_parser.dart';
 import '../services/ssh_process.dart';
 import '../services/windows_errors.dart';
+import 'ssh_shell_session.dart';
 
 /// One forwarding rule plus its live check/tunnel state.
 class SshRuleView {
@@ -298,6 +299,39 @@ class SshTunnelController extends ChangeNotifier {
     }
     testing = false;
     notifyListeners();
+  }
+
+  /// Whether ssh is known to reach and log in to the server: the last
+  /// connection test passed, or the tunnel session is connected.
+  bool get canOpenTerminal => connectionTested || state == SshSessionState.active;
+
+  /// In-app terminal panel session (created on first use).
+  SshShellSession? _shell;
+
+  SshShellSession get shell => _shell ??= SshShellSession(
+    start: (rows, columns) => connection.startShell(config, rows: rows, columns: columns),
+  )..addListener(notifyListeners); // Keeps the section's stage state current.
+
+  bool get hasShell => _shell != null;
+
+  /// Connects the in-app terminal panel to the server.
+  Future<void> openShell() async {
+    _requireValidConfig();
+    await shell.connect();
+    notifyListeners();
+  }
+
+  /// Ends the in-app terminal session.
+  void closeShell() {
+    _shell?.disconnect();
+    notifyListeners();
+  }
+
+  /// Opens an interactive shell on the server in a new terminal window.
+  Future<void> openTerminal() async {
+    _requireValidConfig();
+    final opened = await connection.openTerminal(config);
+    if (!opened) throw SshUserError((s) => s.noTerminalFound);
   }
 
   Future<List<HostKeyEntry>> scanHostKeys() async {
@@ -672,6 +706,7 @@ class SshTunnelController extends ChangeNotifier {
   /// Called when the app is closing: never leave ssh running orphaned.
   Future<void> shutdown() async {
     _reconnectTimer?.cancel();
+    _shell?.disconnect();
     await _stopProcess();
   }
 
@@ -680,6 +715,7 @@ class SshTunnelController extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _saveDebounce?.cancel();
     _process?.kill();
+    _shell?.dispose();
     super.dispose();
   }
 

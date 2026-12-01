@@ -94,6 +94,68 @@ class SshCommandBuilder {
     c.host,
   ];
 
+  /// Interactive login shell for a terminal window. Same strict host-key
+  /// policy as [tunnel], but with a TTY and no forwards. The terminal user
+  /// types any password or passphrase directly at ssh's own prompt, so no
+  /// askpass helper or stored secret is involved.
+  static List<String> interactive(SshConnectionConfig c) => [
+    '-t',
+    '-p',
+    '${c.port}',
+    '-l',
+    c.username,
+    '-o',
+    'StrictHostKeyChecking=yes',
+    '-o',
+    'UpdateHostKeys=no',
+    '-o',
+    'ConnectTimeout=${c.timeoutSeconds}',
+    '-o',
+    'ServerAliveInterval=15',
+    '-o',
+    'ServerAliveCountMax=3',
+    '-o',
+    'ControlMaster=no',
+    '-o',
+    'ControlPath=none',
+    '-o',
+    'PermitLocalCommand=no',
+    '-o',
+    'ForwardAgent=no',
+    '-o',
+    'ForwardX11=no',
+    '-o',
+    'ClearAllForwardings=yes',
+    ...switch (c.authMethod) {
+      SshAuthMethod.privateKey => [
+        '-i',
+        SshValidators.normalizeKeyPath(c.privateKeyPath),
+        '-o',
+        'IdentitiesOnly=yes',
+        '-o',
+        'PasswordAuthentication=no',
+        '-o',
+        'KbdInteractiveAuthentication=no',
+      ],
+      SshAuthMethod.password => [
+        '-o',
+        'PubkeyAuthentication=no',
+        '-o',
+        'PreferredAuthentications=password,keyboard-interactive',
+      ],
+    },
+    c.host,
+  ];
+
+  /// [interactive] arguments when the secret comes from askpass: one
+  /// attempt only, so a wrong stored secret fails instead of looping.
+  static List<String> withSinglePrompt(List<String> args) => [
+    ...args.take(args.length - 1),
+    '-o',
+    'NumberOfPasswordPrompts=1',
+    args.last,
+  ];
+
   /// Private-key arguments adjusted for a passphrase-protected key: ssh may
   /// ask (through SSH_ASKPASS only — never a terminal) for the passphrase,
   /// exactly once. Password authentication stays disabled.

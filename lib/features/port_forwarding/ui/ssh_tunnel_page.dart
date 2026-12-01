@@ -4,12 +4,14 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:xterm/xterm.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/app_paths.dart';
 import '../../../core/validators.dart';
 import '../../../l10n/strings.dart';
 import '../controller/ssh_profiles_controller.dart';
+import '../controller/ssh_shell_session.dart';
 import '../controller/ssh_tunnel_controller.dart';
 import '../controller/this_pc_ssh_controller.dart';
 import '../models/check_result.dart';
@@ -262,6 +264,19 @@ class _ProfilePageState extends State<_ProfilePage> {
               state: c.state == SshSessionState.active ? StageState.complete : StageState.active,
               child: _TunnelsSection(controller: c, guard: _guard),
             ),
+            const SizedBox(height: 16),
+            StageCard(
+              number: 4,
+              title: s.shellSection,
+              subtitle: s.shellSectionSub,
+              state: c.shell.isRunning
+                  ? StageState.complete
+                  : c.canOpenTerminal || c.shell.state == ShellState.exited
+                  ? StageState.active
+                  : StageState.locked,
+              lockedMessage: s.shellLocked,
+              child: _ShellSection(controller: c, guard: _guard),
+            ),
           ],
         );
       },
@@ -274,6 +289,28 @@ typedef _Guard = Future<void> Function(Future<void> Function() action, {String F
 // ===========================================================================
 // 1. SSH server connection
 // ===========================================================================
+
+/// Opens an interactive ssh session to the server in a terminal window.
+/// Shown once ssh is known to connect (test passed or session active).
+class _OpenTerminalButton extends StatelessWidget {
+  const _OpenTerminalButton({required this.controller, required this.guard});
+
+  final SshTunnelController controller;
+  final _Guard guard;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    return Tooltip(
+      message: s.openTerminalHint,
+      child: OutlinedButton.icon(
+        onPressed: () => guard(controller.openTerminal, success: (s) => s.terminalOpened),
+        icon: const Icon(Icons.terminal_rounded, size: 18),
+        label: Text(s.openTerminal),
+      ),
+    );
+  }
+}
 
 class _ConnectionSection extends StatefulWidget {
   const _ConnectionSection({required this.controller, required this.guard, required this.keyTools});
@@ -606,6 +643,7 @@ class _ConnectionSectionState extends State<_ConnectionSection> {
                 icon: c.testing ? buttonSpinner(context) : const Icon(Icons.cable_rounded, size: 18),
                 label: Text(s.testConnection),
               ),
+              if (c.canOpenTerminal) _OpenTerminalButton(controller: c, guard: widget.guard),
               if (c.testFailure?.kind == SshFailureKind.hostKeyUnknown)
                 OutlinedButton.icon(
                   onPressed: _reviewHostKey,
@@ -1089,6 +1127,7 @@ class _TunnelsSectionState extends State<_TunnelsSection> {
               icon: const Icon(Icons.restart_alt_rounded),
               label: Text(s.restartConnection),
             ),
+            if (c.state == SshSessionState.active) _OpenTerminalButton(controller: c, guard: widget.guard),
           ],
         ),
         if (failure != null && c.state != SshSessionState.active) ...[
@@ -1198,6 +1237,188 @@ class _TunnelPill extends StatelessWidget {
     return Tooltip(
       message: message?.call(s) ?? label,
       child: StatusPill(label: label, color: color),
+    );
+  }
+}
+
+// ===========================================================================
+// 4. Server terminal
+// ===========================================================================
+
+class _ShellSection extends StatefulWidget {
+  const _ShellSection({required this.controller, required this.guard});
+
+  final SshTunnelController controller;
+  final _Guard guard;
+
+  @override
+  State<_ShellSection> createState() => _ShellSectionState();
+}
+
+class _ShellSectionState extends State<_ShellSection> {
+  final _command = TextEditingController();
+  final _commandFocus = FocusNode();
+  final _terminalFocus = FocusNode();
+  final _terminalController = TerminalController();
+
+  SshTunnelController get c => widget.controller;
+  SshShellSession get shell => c.shell;
+
+  @override
+  void dispose() {
+    _command.dispose();
+    _commandFocus.dispose();
+    _terminalFocus.dispose();
+    _terminalController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _connect() async {
+    await widget.guard(c.openShell);
+    if (mounted && shell.isRunning) _terminalFocus.requestFocus();
+  }
+
+  void _send([String? text]) {
+    final command = text ?? _command.text;
+    shell.sendCommand(command);
+    _command.clear();
+    _commandFocus.requestFocus();
+  }
+
+  Future<void> _copyOrPaste() async {
+    final selection = _terminalController.selection;
+    if (selection != null) {
+      final text = shell.terminal.buffer.getText(selection);
+      _terminalController.clearSelection();
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) showInfo(context, S.of(context).copied(text.length > 40 ? '${text.substring(0, 40)}…' : text));
+    } else {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text;
+      if (text != null && text.isNotEmpty) shell.terminal.paste(text);
+      _terminalFocus.requestFocus();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = S.of(context);
+    final theme = Theme.of(context);
+    final colors = StatusColors.of(context);
+    return ListenableBuilder(
+      listenable: shell,
+      builder: (context, _) {
+        final running = shell.isRunning;
+        final live = shell.state == ShellState.running;
+        final (label, color) = switch (shell.state) {
+          ShellState.idle => (s.shellIdle, colors.neutral),
+          ShellState.connecting => (s.shellConnecting, colors.info),
+          ShellState.running => (s.shellRunning, colors.success),
+          ShellState.exited => (s.shellExited(shell.exitCode), shell.exitCode == 0 ? colors.neutral : colors.failure),
+        };
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                StatusPill(label: label, color: color, icon: Icons.terminal_rounded),
+                FilledButton.icon(
+                  onPressed: running ? null : _connect,
+                  icon: shell.state == ShellState.connecting
+                      ? buttonSpinner(context)
+                      : Icon(shell.state == ShellState.exited ? Icons.refresh_rounded : Icons.play_arrow_rounded),
+                  label: Text(shell.state == ShellState.exited ? s.shellReconnect : s.shellConnect),
+                ),
+                OutlinedButton.icon(
+                  onPressed: live ? c.closeShell : null,
+                  icon: Icon(Icons.link_off_rounded, color: live ? colors.failure : null),
+                  label: Text(s.shellDisconnect),
+                ),
+                Tooltip(
+                  message: s.shellInterruptHint,
+                  child: OutlinedButton(onPressed: live ? shell.interrupt : null, child: Text(s.shellInterrupt)),
+                ),
+                OutlinedButton.icon(
+                  onPressed: shell.clear,
+                  icon: const Icon(Icons.cleaning_services_outlined, size: 18),
+                  label: Text(s.shellClear),
+                ),
+                _OpenTerminalButton(controller: c, guard: widget.guard),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  height: 420,
+                  child: TerminalView(
+                    shell.terminal,
+                    controller: _terminalController,
+                    focusNode: _terminalFocus,
+                    padding: const EdgeInsets.all(8),
+                    textStyle: const TerminalStyle(fontSize: 13),
+                    readOnly: !live,
+                    onSecondaryTapDown: (_, _) => _copyOrPaste(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _command,
+                      focusNode: _commandFocus,
+                      enabled: live,
+                      style: theme.textTheme.bodyMedium?.copyWith(fontFamily: 'monospace'),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        hintText: s.shellCommandHint,
+                        prefixIcon: const Icon(Icons.chevron_right_rounded),
+                        suffixIcon: shell.history.isEmpty
+                            ? null
+                            : PopupMenuButton<String>(
+                                tooltip: s.shellHistory,
+                                icon: const Icon(Icons.history_rounded),
+                                onSelected: (cmd) {
+                                  _command.text = cmd;
+                                  _command.selection = TextSelection.collapsed(offset: cmd.length);
+                                  _commandFocus.requestFocus();
+                                },
+                                itemBuilder: (_) => [
+                                  for (final cmd in shell.history.reversed)
+                                    PopupMenuItem(value: cmd, child: TechText(cmd)),
+                                ],
+                              ),
+                      ),
+                      onSubmitted: live ? (_) => _send() : null,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.icon(
+                    onPressed: live ? _send : null,
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    label: Text(s.shellSend),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              s.shellCopyPasteHint,
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
+        );
+      },
     );
   }
 }

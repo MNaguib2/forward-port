@@ -15,6 +15,8 @@ import 'ssh_command_builder.dart';
 import 'ssh_key_inspector.dart';
 import 'ssh_output_parser.dart';
 import 'ssh_process.dart';
+import 'terminal_launcher.dart';
+import 'terminal_process.dart';
 
 /// ssh is missing or unusable; [message] explains how to fix it.
 class SshUnavailableException implements Exception {
@@ -89,7 +91,10 @@ class SshConnectionService {
     this.keyProtection = SshKeyInspector.inspect,
     String? knownHostsPath,
     OpenSshInstaller? installer,
-  }) : knownHostsPath = knownHostsPath ?? AppPaths.knownHostsFile,
+    TerminalLauncher? terminal,
+    this.pty = const PtyTerminalProcessStarter(),
+  }) : terminal = terminal ?? TerminalLauncher(),
+       knownHostsPath = knownHostsPath ?? AppPaths.knownHostsFile,
        installer = installer ?? OpenSshInstaller(runner: runner);
 
   /// Installs OpenSSH when the user asks for it.
@@ -107,6 +112,12 @@ class SshConnectionService {
   final SshProcessLauncher launcher;
   final ProcessRunner runner;
   final String knownHostsPath;
+
+  /// Opens interactive ssh sessions in a terminal window.
+  final TerminalLauncher terminal;
+
+  /// Starts ssh inside a pseudo-terminal for the in-app terminal panel.
+  final TerminalProcessStarter pty;
 
   static const idServer = 'server';
   static const idHostKey = 'hostKey';
@@ -204,6 +215,66 @@ class SshConnectionService {
     }
     try {
       return await launcher.start(info.sshPath!, args, environment: env);
+    } on ProcessException catch (e) {
+      throw SshUnavailableException((s) => s.fUnknown(e.message));
+    }
+  }
+
+  /// Askpass environment for an interactive session when the secret it
+  /// needs is already stored, so the user is not asked again. Null means
+  /// ssh prompts in the terminal itself.
+  Future<Map<String, String>?> _storedSecretEnvironment(SshConnectionConfig c, SshClientInfo info) async {
+    if (!info.supportsAskpassRequire || await credentials.unavailableReason() != null) return null;
+    final String target;
+    if (c.authMethod == SshAuthMethod.password) {
+      target = c.credentialTarget;
+    } else if (await keyProtection(c.privateKeyPath) == KeyProtection.passphrase) {
+      target = c.keyPassphraseTarget;
+    } else {
+      return null;
+    }
+    if (!await credentials.exists(target)) return null;
+    return credentials.askpassEnvironment(target);
+  }
+
+  /// Starts an interactive shell on [c] inside a pseudo-terminal, for the
+  /// in-app terminal panel. A stored password / passphrase is supplied
+  /// through askpass; otherwise ssh prompts in the terminal.
+  Future<TerminalProcess> startShell(SshConnectionConfig c, {int rows = 24, int columns = 80}) async {
+    final info = await clientInfo();
+    if (!info.found) throw SshUnavailableException((s) => s.sshMissingTitle);
+    if (c.authMethod == SshAuthMethod.privateKey &&
+        !File(SshValidators.normalizeKeyPath(c.privateKeyPath)).existsSync()) {
+      throw SshUnavailableException((s) => s.keyNotFound(SshValidators.normalizeKeyPath(c.privateKeyPath)));
+    }
+    var args = SshCommandBuilder.interactive(c);
+    final askpass = await _storedSecretEnvironment(c, info);
+    if (askpass != null) args = SshCommandBuilder.withSinglePrompt(args);
+    final env = <String, String>{
+      ...Platform.environment,
+      'TERM': 'xterm-256color',
+      if (!Platform.isWindows && !(Platform.environment['LANG'] ?? '').toUpperCase().contains('UTF')) 'LANG': 'C.UTF-8',
+      ...?askpass,
+    };
+    try {
+      return pty.start(info.sshPath!, args, environment: env, rows: rows, columns: columns);
+    } catch (e) {
+      throw SshUnavailableException((s) => s.fUnknown('$e'));
+    }
+  }
+
+  /// Opens an interactive ssh session to [c] in a new terminal window.
+  /// Returns false when no supported terminal emulator is installed.
+  Future<bool> openTerminal(SshConnectionConfig c) async {
+    final info = await clientInfo();
+    if (!info.found) throw SshUnavailableException((s) => s.sshMissingTitle);
+    if (c.authMethod == SshAuthMethod.privateKey &&
+        !File(SshValidators.normalizeKeyPath(c.privateKeyPath)).existsSync()) {
+      throw SshUnavailableException((s) => s.keyNotFound(SshValidators.normalizeKeyPath(c.privateKeyPath)));
+    }
+    try {
+      final cmd = await terminal.open(info.sshPath!, SshCommandBuilder.interactive(c), title: 'SSH ${c.display}');
+      return cmd != null;
     } on ProcessException catch (e) {
       throw SshUnavailableException((s) => s.fUnknown(e.message));
     }

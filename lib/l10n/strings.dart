@@ -634,6 +634,42 @@ class S {
       t('Leave empty to keep the saved passphrase', 'اتركه فارغاً للإبقاء على عبارة المرور المحفوظة');
   String get timeoutLabel => t('Connection timeout (s)', 'مهلة الاتصال (ث)');
   String get autoReconnect => t('Reconnect automatically after a disconnection', 'إعادة الاتصال تلقائياً بعد الانقطاع');
+  String get openTerminal => t('Open Terminal', 'فتح الطرفية');
+  String get openTerminalHint => t(
+    'Opens an interactive SSH session in a new terminal window.',
+    'يفتح جلسة SSH تفاعلية في نافذة طرفية جديدة.',
+  );
+  String get terminalOpened => t('Terminal opened', 'تم فتح الطرفية');
+  String get noTerminalFound => t(
+    'No supported terminal emulator was found. Install one (e.g. gnome-terminal, konsole or xterm) and try again.',
+    'لم يتم العثور على محاكي طرفية مدعوم. ثبّت واحداً (مثل gnome-terminal أو konsole أو xterm) ثم أعد المحاولة.',
+  );
+  String get shellSection => t('Server Terminal', 'طرفية الخادم');
+  String get shellSectionSub => t(
+    'Run commands on the SSH server directly from here. Click inside the terminal to type.',
+    'نفّذ أوامر على خادم SSH مباشرة من هنا. انقر داخل الطرفية للكتابة.',
+  );
+  String get shellLocked => t(
+    'Test the connection successfully first (section 1).',
+    'اختبر الاتصال بنجاح أولاً (القسم 1).',
+  );
+  String get shellConnect => t('Connect Terminal', 'توصيل الطرفية');
+  String get shellReconnect => t('Reconnect', 'إعادة الاتصال');
+  String get shellDisconnect => t('Disconnect', 'قطع الاتصال');
+  String get shellClear => t('Clear', 'مسح');
+  String get shellInterrupt => t('Ctrl+C', 'Ctrl+C');
+  String get shellInterruptHint => t('Interrupt the running command', 'إيقاف الأمر الجاري');
+  String get shellIdle => t('Not connected', 'غير متصل');
+  String get shellConnecting => t('Connecting…', 'جارٍ الاتصال…');
+  String get shellRunning => t('Connected', 'متصل');
+  String shellExited(int? code) => t('Session ended (${v(code ?? '?')})', 'انتهت الجلسة (${v(code ?? '?')})');
+  String get shellCommandHint => t('Type a command and press Enter', 'اكتب أمراً واضغط Enter');
+  String get shellSend => t('Send', 'إرسال');
+  String get shellHistory => t('Recent commands', 'الأوامر الأخيرة');
+  String get shellCopyPasteHint => t(
+    'Right-click: copy selection / paste',
+    'زر الفأرة الأيمن: نسخ التحديد / لصق',
+  );
   String get testConnection => t('Test SSH Connection', 'اختبار اتصال SSH');
   String get chkServerReachable => t('SSH server reachable', 'خادم SSH قابل للوصول');
   String get chkHostKey => t('Host key trusted', 'مفتاح المضيف موثوق');

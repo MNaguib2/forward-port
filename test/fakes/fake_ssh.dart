@@ -20,6 +20,7 @@ import 'package:forward_port/features/port_forwarding/services/ssh_key_tools.dar
 import 'package:forward_port/features/port_forwarding/services/ssh_client_locator.dart';
 import 'package:forward_port/features/port_forwarding/services/ssh_connection_service.dart';
 import 'package:forward_port/features/port_forwarding/services/ssh_process.dart';
+import 'package:forward_port/features/port_forwarding/services/terminal_process.dart';
 import 'package:forward_port/l10n/strings.dart';
 
 /// Scripted ssh process.
@@ -101,6 +102,59 @@ class FakeSshLauncher implements SshProcessLauncher {
     final p = FakeSshProcess(_pid++);
     launches.add((args: List.of(arguments), env: environment, process: p));
     script(p, arguments);
+    return p;
+  }
+}
+
+/// Scripted pseudo-terminal process: records input, emits output on demand.
+class FakeTerminalProcess implements TerminalProcess {
+  final _out = StreamController<Uint8List>.broadcast();
+  final _exit = Completer<int>();
+  final StringBuffer input = StringBuffer();
+  final List<(int, int)> resizes = [];
+  bool killed = false;
+
+  void emit(String text) => _out.add(Uint8List.fromList(utf8.encode(text)));
+
+  void exitWith(int code) {
+    if (_exit.isCompleted) return;
+    _out.close();
+    _exit.complete(code);
+  }
+
+  @override
+  Stream<Uint8List> get output => _out.stream;
+
+  @override
+  Future<int> get exitCode => _exit.future;
+
+  @override
+  void write(Uint8List data) => input.write(utf8.decode(data));
+
+  @override
+  void resize(int rows, int columns) => resizes.add((rows, columns));
+
+  @override
+  void kill() {
+    killed = true;
+    exitWith(-15);
+  }
+}
+
+class FakePtyStarter implements TerminalProcessStarter {
+  final List<({String exe, List<String> args, Map<String, String> env, int rows, int columns, FakeTerminalProcess process})>
+  starts = [];
+
+  @override
+  TerminalProcess start(
+    String executable,
+    List<String> arguments, {
+    required Map<String, String> environment,
+    int rows = 24,
+    int columns = 80,
+  }) {
+    final p = FakeTerminalProcess();
+    starts.add((exe: executable, args: arguments, env: environment, rows: rows, columns: columns, process: p));
     return p;
   }
 }
@@ -253,6 +307,7 @@ class SshRig {
       launcher: launcher,
       runner: runner,
       knownHostsPath: '${tmp.path}/known_hosts',
+      pty: FakePtyStarter(),
     );
     final ports = LocalPortInspector(
       runner: runner,
